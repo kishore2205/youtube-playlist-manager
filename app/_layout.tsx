@@ -1,24 +1,36 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import 'react-native-reanimated';
-
-import { useColorScheme } from '@/hooks/use-color-scheme';
-
-export const unstable_settings = {
-  anchor: '(tabs)',
-};
+import { Stack, useRouter } from "expo-router";
+import { useEffect } from "react";
+import { setUnauthorizedHandler } from "../services/api";
+import { useAuthStore } from "../store/authStore";
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
+  const router = useRouter();
+  const logout = useAuthStore((s) => s.logout);
+
+  useEffect(() => {
+    // Register global unauthorized handler to centralize 401 handling
+    setUnauthorizedHandler(() => {
+      try {
+        // directly clear store and navigate to login
+        logout();
+        router.replace("/login");
+      } catch (err) {
+        console.error('unauthorized handler failed', err);
+      }
+    });
+
+    return () => setUnauthorizedHandler(() => {});
+  }, [logout, router]);
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <Stack>
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-        <Stack.Screen name="modal" options={{ presentation: 'modal', title: 'Modal' }} />
-      </Stack>
-      <StatusBar style="auto" />
-    </ThemeProvider>
+    // Start the app at the main tabs by default
+    <Stack initialRouteName="(tabs)" screenOptions={{ headerShown: false }}>
+      {/* Main app */}
+      <Stack.Screen name="(tabs)" />
+
+      {/* Auth screens */}
+      <Stack.Screen name="login" />
+      <Stack.Screen name="register" />
+    </Stack>
   );
 }

@@ -42,6 +42,24 @@ To learn more about developing your project with Expo, look at the following res
 - [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
 - [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
 
+---
+
+## Local development notes 🔧
+
+- API host: You can override the API endpoint used by the app by setting the environment variable `EXPO_PUBLIC_API_URL`. This is useful for CI, staging, or running the app against a deployed backend.
+
+  Example (macOS/Linux):
+
+  ```bash
+  EXPO_PUBLIC_API_URL=http://api.example.com npm start
+  ```
+
+  For Android emulators, `localhost` points to the emulator itself — to reach your machine's host, use `http://10.0.2.2:8000` (this is the default fallback used by the app).
+
+- Web builds: Some native modules do not exist on web. The project includes a small webpack alias (`webpack.config.js`) that maps `react-native-web-webview` imports to `react-native-webview` on web builds. If you see a missing module on web, run `npm install react-native-webview` and restart the dev server.
+
+---
+
 ## Join the community
 
 Join our community of developers creating universal apps.

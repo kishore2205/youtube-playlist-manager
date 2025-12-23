@@ -1,98 +1,146 @@
-import { Image } from 'expo-image';
-import { Platform, StyleSheet } from 'react-native';
+import { useRouter } from "expo-router";
+import React, { useEffect, useMemo, useState } from "react";
+import { FlatList, StyleSheet, Text, View } from "react-native";
+import { FocusRing, PlaylistCard, XPBar } from "../../components";
+import API from "../../services/api";
+import { useAuthStore } from "../../store/authStore";
+import { usePlaylistStore } from "../../store/playlistStore";
 
-import { HelloWave } from '@/components/hello-wave';
-import ParallaxScrollView from '@/components/parallax-scroll-view';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { Link } from 'expo-router';
 
-export default function HomeScreen() {
+
+export default function Dashboard() {
+  const router = useRouter();
+  const allPlaylists = usePlaylistStore((s) => s.playlists);
+  const streak = useAuthStore((s: any) => s.streak ?? 0);
+
+  // XP and continue videos should only be computed from playlists that actually have videos
+  const playlistsWithVideos = useMemo(() => allPlaylists.filter(p => Array.isArray((p as any).videosList) && (p as any).videosList.length > 0), [allPlaylists]);
+
+  const xp = useMemo(() => {
+    return playlistsWithVideos.reduce((acc, p) => acc + p.videosList.filter((v) => v.watched).length * 10, 0);
+  }, [playlistsWithVideos]);
+
+  const nextLevelXp = 500;
+
+  const continueVideos = useMemo(() => {
+    const items: { id: string; title: string; playlistId: string; progress: number; thumbnail?: string }[] = [];
+    for (const p of playlistsWithVideos) {
+      for (const v of p.videosList) {
+        if (!v.watched) {
+          items.push({ id: v.id, title: v.title, playlistId: p.id, progress: v.progress ?? 0, thumbnail: v.thumbnail ?? "" });
+        }
+        if (items.length >= 6) break;
+      }
+      if (items.length >= 6) break;
+    }
+    return items;
+  }, [playlistsWithVideos]);
+
+  // Recommended should be fetched from server metadata and include local playlists so they are visible on Home
+  const [recommended, setRecommended] = useState<{ id: string | number; title: string; subtitle: string; progress: number }[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    const fetchRecommended = async () => {
+      // compute local metadata first so it's available even if server fails
+      const localMeta = allPlaylists.map((p: any) => {
+        const total = Array.isArray(p.videosList) ? p.videosList.length : (typeof p.videos === 'number' ? p.videos : 0);
+        const watched = Array.isArray(p.videosList) ? p.videosList.filter((v: any) => v.watched).length : 0;
+        const progress = total === 0 ? 0 : Math.round((watched / total) * 100);
+        return { id: p.id, title: p.title, subtitle: `${total} videos`, progress };
+      });
+
+      try {
+        const res = await API.get('/api/playlists');
+        if (!mounted) return;
+        const serverMeta = (res.data || []).map((p: any) => {
+          const total = Array.isArray(p.videosList) ? p.videosList.length : (typeof p.videos === 'number' ? p.videos : 0);
+          const watched = Array.isArray(p.videosList) ? p.videosList.filter((v: any) => v.watched).length : 0;
+          const progress = total === 0 ? 0 : Math.round((watched / total) * 100);
+          return { id: p.id, title: p.title, subtitle: `${total} videos`, progress };
+        });
+
+        // Merge local first, then server items that are not duplicates by id
+        const merged = [
+          ...localMeta,
+          ...serverMeta.filter((s: any) => !localMeta.some((l: any) => String(l.id) === String(s.id))),
+        ];
+
+        setRecommended(merged);
+      } catch (err) {
+        console.error('fetch recommended error', err);
+        // fallback to local if server unavailable
+        if (mounted) setRecommended(localMeta);
+      }
+    };
+
+    fetchRecommended();
+    return () => { mounted = false; };
+  }, [allPlaylists]);
+
+  // Use a single FlatList as the main vertical container to avoid nesting VirtualizedLists
   return (
-    <ParallaxScrollView
-      headerBackgroundColor={{ light: '#A1CEDC', dark: '#1D3D47' }}
-      headerImage={
-        <Image
-          source={require('@/assets/images/partial-react-logo.png')}
-          style={styles.reactLogo}
-        />
-      }>
-      <ThemedView style={styles.titleContainer}>
-        <ThemedText type="title">Welcome!</ThemedText>
-        <HelloWave />
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 1: Try it</ThemedText>
-        <ThemedText>
-          Edit <ThemedText type="defaultSemiBold">app/(tabs)/index.tsx</ThemedText> to see changes.
-          Press{' '}
-          <ThemedText type="defaultSemiBold">
-            {Platform.select({
-              ios: 'cmd + d',
-              android: 'cmd + m',
-              web: 'F12',
-            })}
-          </ThemedText>{' '}
-          to open developer tools.
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <Link href="/modal">
-          <Link.Trigger>
-            <ThemedText type="subtitle">Step 2: Explore</ThemedText>
-          </Link.Trigger>
-          <Link.Preview />
-          <Link.Menu>
-            <Link.MenuAction title="Action" icon="cube" onPress={() => alert('Action pressed')} />
-            <Link.MenuAction
-              title="Share"
-              icon="square.and.arrow.up"
-              onPress={() => alert('Share pressed')}
-            />
-            <Link.Menu title="More" icon="ellipsis">
-              <Link.MenuAction
-                title="Delete"
-                icon="trash"
-                destructive
-                onPress={() => alert('Delete pressed')}
-              />
-            </Link.Menu>
-          </Link.Menu>
-        </Link>
+    <FlatList
+      style={styles.container}
+      contentContainerStyle={{ padding: 16 }}
+      data={recommended}
+      keyExtractor={(item) => String(item.id)}
+      ListHeaderComponent={() => (
+        <>
+          <Text style={styles.header}>Good morning 👋</Text>
 
-        <ThemedText>
-          {`Tap the Explore tab to learn more about what's included in this starter app.`}
-        </ThemedText>
-      </ThemedView>
-      <ThemedView style={styles.stepContainer}>
-        <ThemedText type="subtitle">Step 3: Get a fresh start</ThemedText>
-        <ThemedText>
-          {`When you're ready, run `}
-          <ThemedText type="defaultSemiBold">npm run reset-project</ThemedText> to get a fresh{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> directory. This will move the current{' '}
-          <ThemedText type="defaultSemiBold">app</ThemedText> to{' '}
-          <ThemedText type="defaultSemiBold">app-example</ThemedText>.
-        </ThemedText>
-      </ThemedView>
-    </ParallaxScrollView>
+          <View style={{ marginBottom: 12 }}>
+            <XPBar xp={xp} nextLevelXp={nextLevelXp} />
+            <Text style={{ color: "#aaa" }}>🔥 Streak: {streak} day{streak === 1 ? "" : "s"}</Text>
+          </View>
+
+          <Text style={styles.sectionTitle}>Continue Watching</Text>
+
+          {continueVideos.length === 0 ? (
+            <Text style={{ color: "#888", marginBottom: 12 }}>Nothing to continue — start a playlist!</Text>
+          ) : (
+            <FlatList
+              horizontal
+              data={continueVideos}
+              keyExtractor={(item) => item.id}
+              showsHorizontalScrollIndicator={false}
+              renderItem={({ item }) => (
+                <View style={{ width: 260, marginRight: 10 }}>
+                  <PlaylistCard
+                    title={item.title}
+                    subtitle="Continue"
+                    progress={item.progress}
+                    thumbnail={item.thumbnail}
+                    onPress={() => router.push({ pathname: "/playlists/video", params: { playlistId: item.playlistId, videoId: item.id } })}
+                  />
+                </View>
+              )}
+              style={{ marginBottom: 16 }}
+            />
+          )}
+
+          <Text style={styles.sectionTitle}>Recommended for you</Text>
+        </>
+      )}
+      renderItem={({ item }) => (
+        <PlaylistCard
+          title={item.title}
+          subtitle={item.subtitle}
+          progress={item.progress}
+          onPress={() => router.push(`/playlists/${item.id}`)}
+        />
+      )}
+      ListFooterComponent={() => (
+        <FocusRing onPress={() => router.push("/playlists/create")} style={{ marginTop: 20 }}>
+          <Text style={{ color: "#ff0000" }}>+ Create Playlist</Text>
+        </FocusRing>
+      )}
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  titleContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  stepContainer: {
-    gap: 8,
-    marginBottom: 8,
-  },
-  reactLogo: {
-    height: 178,
-    width: 290,
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-  },
+  container: { flex: 1, backgroundColor: "#0f0f0f" },
+  header: { color: "#fff", fontSize: 22, marginBottom: 10, fontWeight: "600" },
+  sectionTitle: { color: "#fff", marginBottom: 8, marginTop: 6, fontWeight: "600" },
 });
